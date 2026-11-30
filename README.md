@@ -200,13 +200,15 @@ used to identify Obsidian and follows the
 ---
 
 <div align="center">
-  <h3>Made by <a href="https://mindfulapps.xyz/?utm_source=obsidian_community&amp;utm_medium=referral&amp;utm_campaign=obsidian_assets&amp;utm_content=run_in_background_readme_footer">Mindful Apps</a></h3>
+  <h3>Made by <a href="https://www.gabrielbacha.com/?utm_source=obsidian_community&amp;utm_medium=referral&amp;utm_campaign=obsidian_assets&amp;utm_content=run_in_background_readme_footer">Gabriel Bacha</a> at <a href="https://mindfulapps.xyz/?utm_source=obsidian_community&amp;utm_medium=referral&amp;utm_campaign=obsidian_assets&amp;utm_content=run_in_background_readme_footer">Mindful Apps</a></h3>
   <p>
     <a href="https://mindfulapps.xyz/run-in-background/?utm_source=obsidian_community&amp;utm_medium=referral&amp;utm_campaign=obsidian_assets&amp;utm_content=run_in_background_readme_footer"><strong>Plugin page</strong></a>
     &nbsp;·&nbsp;
-    <a href="https://mindfulapps.xyz/obsidian/?utm_source=obsidian_community&amp;utm_medium=referral&amp;utm_campaign=obsidian_assets&amp;utm_content=run_in_background_readme_footer"><strong>More Obsidian plugins</strong></a>
+    <a href="https://community.obsidian.md/plugins/run-in-background"><strong>Obsidian Community</strong></a>
     &nbsp;·&nbsp;
-    <a href="https://www.gabrielbacha.com/?utm_source=obsidian_community&amp;utm_medium=referral&amp;utm_campaign=obsidian_assets&amp;utm_content=run_in_background_readme_footer"><strong>Gabriel Bacha's website</strong></a>
+    <a href="https://basestudio.dev/?utm_source=obsidian_community&amp;utm_medium=referral&amp;utm_campaign=obsidian_assets&amp;utm_content=run_in_background_readme_footer"><strong>BaseStudio</strong></a>
+    &nbsp;·&nbsp;
+    <a href="https://mindfulapps.xyz/obsidian/?utm_source=obsidian_community&amp;utm_medium=referral&amp;utm_campaign=obsidian_assets&amp;utm_content=run_in_background_readme_footer"><strong>More Obsidian plugins</strong></a>
     &nbsp;·&nbsp;
     <a href="https://github.com/gabrielbacha/Obsidian-Run-in-background/issues/new?template=feature_request.yml"><strong>Request a feature</strong></a>
   </p>
