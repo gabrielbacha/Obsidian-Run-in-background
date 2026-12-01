@@ -65,10 +65,21 @@ async function setup(enabled = false) {
   const host = Object.assign(new EventEmitter(), { require: () => ({ remote }), setTimeout, clearTimeout, addEventListener: () => {}, removeEventListener: () => {}, open: () => {} });
   runInNewContext(bundle, { module, exports: module.exports, require: (id: string) => id === "obsidian" ? { Plugin, PluginSettingTab: Tab, Setting: class {}, Notice: class {}, FileSystemAdapter: class {}, normalizePath: (path: string) => path } : require(id) as unknown, window: host, process: macProcess, Buffer, console, setTimeout, clearTimeout, setImmediate, clearImmediate, AbortController, TextEncoder, atob, Image, createEl: () => ({ width: 0, height: 0, getContext: () => context, toDataURL: () => "data:image/png;base64,iVBORw0KGgo=" }) });
   const Constructor = (module.exports as { default: new (app: unknown) => TestPlugin }).default;
-  const plugin = new Constructor({ vault: { getName: () => "Synthetic", configDir: ".obsidian", adapter: { exists: () => Promise.resolve(false) } }, workspace: { onLayoutReady: (callback: () => void) => callback() } });
+  const workspaceEvents = new EventEmitter();
+  const workspace = {
+    onLayoutReady: (callback: () => void) => callback(),
+    on: (name: string, callback: (...args: unknown[]) => void) => {
+      workspaceEvents.on(name, callback);
+      return { name, callback };
+    },
+    offref: (ref: { name: string; callback: (...args: unknown[]) => void }) => {
+      workspaceEvents.removeListener(ref.name, ref.callback);
+    },
+  };
+  const plugin = new Constructor({ vault: { getName: () => "Synthetic", configDir: ".obsidian", adapter: { exists: () => Promise.resolve(false) } }, workspace });
   // The adapter remains deliberately non-filesystem: no real vault can enter these tests.
   await plugin.onload();
-  return { plugin, window, tabs, nativeApp, setSaveGate: (value?: Promise<void>) => { saveGate = value; }, setDecodeGate: (value?: Promise<void>) => { decodeGate = value; }, setFailSave: (value: boolean) => { failSave = value; }, setFailTray: (value: boolean) => { failTray = value; }, counts: () => ({ saves, trayCreates, trayDestroyed, trayUpdates }), stored: () => stored };
+  return { plugin, window, tabs, nativeApp, workspaceEvents, setSaveGate: (value?: Promise<void>) => { saveGate = value; }, setDecodeGate: (value?: Promise<void>) => { decodeGate = value; }, setFailSave: (value: boolean) => { failSave = value; }, setFailTray: (value: boolean) => { failTray = value; }, counts: () => ({ saves, trayCreates, trayDestroyed, trayUpdates }), stored: () => stored };
 }
 describe("production-bundled coordinator", () => {
   it("does not change runtime or saved values before durable success, then supports retry", async () => {
@@ -130,5 +141,17 @@ describe("production-bundled coordinator", () => {
     const fixture = await setup(true), initial = fixture.plugin.backgroundThrottling.size;
     for (let index = 0; index < 100; index++) { const popout = new VaultWindow(); fixture.plugin.track(popout); popout.close(); expect(fixture.plugin.backgroundThrottling.size).toBe(initial); expect(fixture.plugin.windowContents.size).toBe(initial); }
     fixture.plugin.onunload(); expect(fixture.plugin.backgroundThrottling.size).toBe(0);
+  });
+  it("tracks workspace popouts via window-open and leaves non-workspace child windows untracked", async () => {
+    const fixture = await setup(true);
+    const settingsChild = new VaultWindow();
+    fixture.window.webContents.emit("did-create-window", settingsChild);
+    expect(fixture.plugin.windowContents.has(settingsChild)).toBe(false);
+
+    const workspacePopout = new VaultWindow();
+    fixture.workspaceEvents.emit("window-open", {}, { electronWindow: workspacePopout });
+    expect(fixture.plugin.windowContents.has(workspacePopout)).toBe(true);
+    fixture.plugin.onunload();
+    expect(fixture.workspaceEvents.listenerCount("window-open")).toBe(0);
   });
 });

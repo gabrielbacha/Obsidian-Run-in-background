@@ -2,8 +2,9 @@ import { abortable } from "./async-work";
 import { installAppCoordinator, type AppCoordinator } from "./app-coordinator";
 import { traySettingDefinitions, type TraySettingDefinition } from "./settings-schema";
 import { trayMenuRows, type TrayMenuAction } from "./tray-menu";
-import { FileSystemAdapter, normalizePath, Notice, Plugin, PluginSettingTab, Setting, type App as ObsidianApp, type SettingDefinitionItem } from "obsidian";
-import { ABOUT_AND_FEEDBACK, BUG_REPORT_URL, FEATURE_REQUEST_URL, MORE_PLUGINS_URL, WEBSITE_URL } from "./external-links";
+import { FileSystemAdapter, normalizePath, Notice, Plugin, PluginSettingTab, Setting, type App as ObsidianApp, type EventRef, type SettingDefinitionItem } from "obsidian";
+import { ABOUT_AND_FEEDBACK, BUG_REPORT_URL, COMPANION_TOOLS, FEATURE_REQUEST_URL, GITHUB_REPO_URL, MORE_PLUGINS_URL, STAR_ON_GITHUB_LABEL, WEBSITE_URL } from "./external-links";
+import { resolveWorkspaceBrowserWindow } from "./workspace-window";
 import { spawn } from "node:child_process";
 import { join } from "node:path";
 import type { BrowserWindow, Event as ElectronEvent, MenuItemConstructorOptions, Tray, WebContents } from "electron";
@@ -45,6 +46,7 @@ export default class RunInBackgroundPlugin extends Plugin {
   private linuxTray?: LinuxStatusNotifierTray;
   private settingsTab?: TraySettingsTab;
   private rootWindow?: BrowserWindow;
+  private workspaceWindowRef?: EventRef;
   private cleaned = false;
   private closeInterceptorsReleased = false;
   private runtimeActive = false;
@@ -156,7 +158,10 @@ export default class RunInBackgroundPlugin extends Plugin {
     timers.add(window.setTimeout(probe, 0)); timers.add(window.setTimeout(probe, 150));
     timers.add(window.setTimeout(release, Math.max(0, this.lastSecondInstanceAt + SECOND_INSTANCE_SUPPRESSION_MS - now)));
   };
-  private windowCreated = (createdWindow: BrowserWindow): void => this.track(createdWindow);
+  private workspaceWindowOpened = (_workspaceWindow: unknown, childWindow: Window): void => {
+    const popout = resolveWorkspaceBrowserWindow(childWindow);
+    if (popout) this.track(popout);
+  };
 
   override async onload(): Promise<void> {
     if (!nativeHost.remote) { this.startupError = nativeHost.error ?? 'Desktop host unavailable.'; new Notice(this.startupError); return; }
@@ -189,7 +194,9 @@ export default class RunInBackgroundPlugin extends Plugin {
       this.guard = this.installGuard(current.webContents);
       if (!this.guard) throw new Error("The close/quit adapter is unavailable. The vault remains visible.");
       this.track(current); this.guard.revealOnFocus(current, this.focusRevealed);
-      current.webContents.on("did-create-window", this.windowCreated);
+      if (typeof this.app.workspace.on === "function") {
+        this.workspaceWindowRef = this.app.workspace.on("window-open", this.workspaceWindowOpened);
+      }
       window.addEventListener("pagehide", this.pageHidden);
       remote.app.on("before-quit", this.beforeQuit); remote.app.on("activate", this.appActivated);
       remote.app.prependListener("second-instance", this.secondInstance);
@@ -563,10 +570,13 @@ export default class RunInBackgroundPlugin extends Plugin {
     this.safely(() => this.guard?.dispose());
     this.guard = undefined;
     window.removeEventListener("pagehide", this.pageHidden);
-    if (this.rootWindow) {
-      this.safely(() => this.rootWindow?.webContents.removeListener("did-create-window", this.windowCreated));
-      this.rootWindow = undefined;
+    if (this.workspaceWindowRef) {
+      if (typeof this.app.workspace.offref === "function") {
+        this.safely(() => this.app.workspace.offref(this.workspaceWindowRef!));
+      }
+      this.workspaceWindowRef = undefined;
     }
+    this.rootWindow = undefined;
     this.safely(() => remote.app.removeListener("before-quit", this.beforeQuit));
     this.safely(() => remote.app.removeListener("activate", this.appActivated));
     this.safely(() => remote.app.removeListener("second-instance", this.secondInstance));
@@ -701,7 +711,21 @@ class TraySettingsTab extends PluginSettingTab {
     return [entry(definitions[0]!), { name: ABOUT_AND_FEEDBACK.heading, render: (setting: Setting) => { setting.setName(ABOUT_AND_FEEDBACK.heading).setHeading(); } },
       { name: ABOUT_AND_FEEDBACK.name, desc: ABOUT_AND_FEEDBACK.description, render: (setting: Setting) => this.aboutAndFeedback(setting) },
       { name: "Update status", render: (setting: Setting) => this.renderStatus(setting) },
-      { type: "group", heading: "Window management", items: definitions.slice(1).map(entry) }];
+      { type: "group", heading: "Window management", items: definitions.slice(1).map(entry) },
+      {
+        type: "group",
+        heading: "Also by Gabriel Bacha",
+        items: COMPANION_TOOLS.map((tool) => ({
+          name: tool.name,
+          desc: tool.description,
+          render: (setting: Setting) => {
+            setting
+              .setName(tool.name)
+              .setDesc(tool.description)
+              .addButton((button) => button.setButtonText(tool.label).onClick(() => openExternalLink(tool.url)));
+          },
+        })),
+      }];
   }
   override getControlValue(key: string): unknown { return key in this.plugin.settings ? this.plugin.getDesiredSetting(key as keyof TraySettings) : undefined; }
   override async setControlValue(key: string, value: unknown): Promise<void> { if (key in this.plugin.settings) { try { await this.plugin.requestSetting(key as keyof TraySettings, value); } catch { /* The pipeline exposes the failure and retry request. */ } finally { this.refreshStatus(); } } }
@@ -713,6 +737,13 @@ class TraySettingsTab extends PluginSettingTab {
     this.renderStatus(new Setting(this.containerEl));
     new Setting(this.containerEl).setName("Window management").setHeading();
     for (const definition of definitions.slice(1)) this.renderControl(new Setting(this.containerEl), definition);
+    new Setting(this.containerEl).setName("Also by Gabriel Bacha").setHeading();
+    for (const tool of COMPANION_TOOLS) {
+      new Setting(this.containerEl)
+        .setName(tool.name)
+        .setDesc(tool.description)
+        .addButton((button) => button.setButtonText(tool.label).onClick(() => openExternalLink(tool.url)));
+    }
   }
   private change(key: keyof TraySettings, value: unknown): void { if (!this.syncingControls) this.commit(() => this.plugin.requestSetting(key, value)); }
   private commit(action: () => Promise<void>): void {
@@ -752,7 +783,8 @@ class TraySettingsTab extends PluginSettingTab {
       .addButton((button) => button.setButtonText(ABOUT_AND_FEEDBACK.websiteLabel).setCta().onClick(() => openExternalLink(WEBSITE_URL)))
       .addButton((button) => button.setButtonText(ABOUT_AND_FEEDBACK.morePluginsLabel).onClick(() => openExternalLink(MORE_PLUGINS_URL)))
       .addButton((button) => button.setButtonText(ABOUT_AND_FEEDBACK.featureRequestLabel).onClick(() => openExternalLink(FEATURE_REQUEST_URL)))
-      .addButton((button) => button.setButtonText(ABOUT_AND_FEEDBACK.bugReportLabel).onClick(() => openExternalLink(BUG_REPORT_URL)));
+      .addButton((button) => button.setButtonText(ABOUT_AND_FEEDBACK.bugReportLabel).onClick(() => openExternalLink(BUG_REPORT_URL)))
+      .addButton((button) => button.setButtonText(STAR_ON_GITHUB_LABEL).onClick(() => openExternalLink(GITHUB_REPO_URL)));
   }
 
   private renderTrayImageControl(setting: Setting): void {
