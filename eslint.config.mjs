@@ -4,7 +4,8 @@ import tseslint from "typescript-eslint";
 export default tseslint.config(
   eslint.configs.recommended,
   ...tseslint.configs.recommendedTypeChecked,
-  { ignores: ["main.js", "node_modules", "eslint.config.mjs", "esbuild.config.mjs"] },
+  // tests/obsidian-harness.mjs and tests/listing-screenshots.mjs drive a live Obsidian; they are not part of the unit tests.
+  { ignores: ["main.js", "node_modules", "eslint.config.mjs", "esbuild.config.mjs", "tests/obsidian-harness.mjs", "tests/listing-screenshots.mjs"] },
   {
     files: ["src/**/*.ts", "tests/**/*.ts"],
     languageOptions: {
