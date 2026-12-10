@@ -40,7 +40,7 @@ Obsidian Sync and cannot sync while the computer is asleep or offline.
 - Open the plugin settings directly from the tray menu.
 - Import compatible settings from the original Tray plugin on first launch.
 
-Run in Background requires Obsidian 1.7.2 or newer and is desktop-only. It
+Run in Background requires Obsidian 1.7.4 or newer and is desktop-only. It
 makes no internet requests. On sandboxed Linux packages it communicates with
 the local desktop portal to request background and login-startup permission.
 
@@ -102,23 +102,23 @@ request still owned by another vault.
 
 ### Community Plugins
 
-After publication, open **Settings → Community plugins → Browse**, search for
+Open **Settings → Community plugins → Browse**, search for
 **Run in Background**, select it, and choose **Install**, then **Enable**.
 
 ### BRAT
 
-Before community publication, install
+To test releases before they reach the community catalog, install
 [BRAT](https://obsidian.md/plugins?id=obsidian42-brat), choose **Add beta
 plugin**, and enter:
 
 ```text
-gabrielbacha/run-in-background
+gabrielbacha/Obsidian-Run-in-background
 ```
 
 ### Manual installation
 
 Download `main.js`, `manifest.json`, and `styles.css` from a matching
-[GitHub release](https://github.com/gabrielbacha/run-in-background/releases),
+[GitHub release](https://github.com/gabrielbacha/Obsidian-Run-in-background/releases),
 then place them in:
 
 ```text
