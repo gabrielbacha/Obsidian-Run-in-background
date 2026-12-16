@@ -142,6 +142,28 @@ describe("production-bundled coordinator", () => {
     for (let index = 0; index < 100; index++) { const popout = new VaultWindow(); fixture.plugin.track(popout); popout.close(); expect(fixture.plugin.backgroundThrottling.size).toBe(initial); expect(fixture.plugin.windowContents.size).toBe(initial); }
     fixture.plugin.onunload(); expect(fixture.plugin.backgroundThrottling.size).toBe(0);
   });
+  it("lets a workspace popout close normally while the main window's close still hides it (#3)", async () => {
+    const fixture = await setup(true);
+    const popout = new VaultWindow();
+    fixture.workspaceEvents.emit("window-open", {}, { electronWindow: popout });
+    expect(fixture.plugin.windowContents.has(popout)).toBe(true);
+    const popoutClose = { defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+    popout.emit("close", popoutClose);
+    expect(popoutClose.defaultPrevented).toBe(false); expect(popout.hidden).toBe(false);
+    popout.close(); expect(fixture.plugin.windowContents.has(popout)).toBe(false);
+    const mainClose = { defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+    fixture.window.emit("close", mainClose);
+    expect(mainClose.defaultPrevented).toBe(true); expect(fixture.window.hidden).toBe(true);
+    fixture.plugin.onunload();
+  });
+  it("looks a popout up again through the main window's remote by id", async () => {
+    const { resolveWorkspaceBrowserWindow } = await import("../src/workspace-window");
+    const proxy = Object.assign(new VaultWindow(), { id: 7 }), own = Object.assign(new VaultWindow(), { id: 7 });
+    const lookup = { BrowserWindow: { fromId: (id: number) => (id === 7 ? own : null) } };
+    expect(resolveWorkspaceBrowserWindow({ electronWindow: proxy }, lookup as never)).toBe(own);
+    expect(resolveWorkspaceBrowserWindow({ electronWindow: proxy }, { BrowserWindow: { fromId: () => null } })).toBeUndefined();
+    expect(resolveWorkspaceBrowserWindow({ electronWindow: proxy })).toBe(proxy);
+  });
   it("tracks workspace popouts via window-open and leaves non-workspace child windows untracked", async () => {
     const fixture = await setup(true);
     const settingsChild = new VaultWindow();

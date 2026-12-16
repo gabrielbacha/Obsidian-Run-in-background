@@ -159,7 +159,7 @@ export default class RunInBackgroundPlugin extends Plugin {
     timers.add(window.setTimeout(release, Math.max(0, this.lastSecondInstanceAt + SECOND_INSTANCE_SUPPRESSION_MS - now)));
   };
   private workspaceWindowOpened = (_workspaceWindow: unknown, childWindow: Window): void => {
-    const popout = resolveWorkspaceBrowserWindow(childWindow);
+    const popout = resolveWorkspaceBrowserWindow(childWindow, remote);
     if (popout) this.track(popout);
   };
 
@@ -317,7 +317,9 @@ export default class RunInBackgroundPlugin extends Plugin {
     contents.setBackgroundThrottling(backgroundThrottlingFor(this.settings.runInBackground, originalThrottling));
     if (trackedWindow.isMaximized()) this.maximized.add(trackedWindow);
     trackedWindow.setSkipTaskbar(this.settings.hideTaskbarIcon && this.hasRecoveryTray());
-    this.safely(() => this.guard?.track(trackedWindow));
+    // Only the vault's main window turns Close into Hide. A popout must close normally, or Obsidian
+    // keeps a hidden window it no longer manages and freezes (issue #3).
+    if (trackedWindow === this.rootWindow) this.safely(() => this.guard?.track(trackedWindow));
     const listeners: WindowListeners = {
       close: this.windowClosing,
       closed: () => this.untrack(trackedWindow),
