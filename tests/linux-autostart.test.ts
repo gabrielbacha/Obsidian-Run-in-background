@@ -216,6 +216,41 @@ it("routes same-named vaults by exact paths and cannot take a live owner's claim
   expect(await a.claimStartupBootstrap({ pid: 111, sessionId: "session-a", loginLaunch: true })).toBe(true);
   expect(await b.claimStartupBootstrap({ pid: 222, sessionId: "session-b", loginLaunch: true })).toBe(false);
 });
+describe("startup claims across reboots", () => {
+  const claim = { pid: 2820, sessionId: "2820:today", loginLaunch: true };
+  /** Every process ID is in use, as when Linux gives an old Obsidian ID to a system service. */
+  async function managerWithClaim(claimRecord: Record<string, unknown>, bootId: string | undefined) {
+    const home = await temporaryHome();
+    const manager = new LinuxAutostartManager("/vault/one", "One", {
+      env: {}, executable: "/bin/sh", home, vaultExists, processAlive: () => true, readBootId: () => Promise.resolve(bootId),
+    });
+    await manager.setEnabled(true);
+    const claimPath = join(home, ".config/run-in-background/autostart-vaults/startup-session-owner.json");
+    await writeFile(claimPath, JSON.stringify(claimRecord));
+    return { manager, claimPath };
+  }
+
+  it("replaces a claim from an earlier boot when another process now has its ID", async () => {
+    const { manager, claimPath } = await managerWithClaim({ pid: 2790, sessionId: "2790:earlier", bootId: "boot-a" }, "boot-b");
+    expect(await manager.claimStartupBootstrap(claim)).toBe(true);
+    expect(JSON.parse(await readFile(claimPath, "utf8"))).toEqual({ pid: 2820, sessionId: "2820:today", bootId: "boot-b" });
+  });
+
+  it("replaces a claim written before claims recorded the boot", async () => {
+    const { manager } = await managerWithClaim({ pid: 2790, sessionId: "2790:earlier" }, "boot-b");
+    expect(await manager.claimStartupBootstrap(claim)).toBe(true);
+  });
+
+  it("keeps a live claim from the same boot", async () => {
+    const { manager } = await managerWithClaim({ pid: 2790, sessionId: "2790:earlier", bootId: "boot-b" }, "boot-b");
+    expect(await manager.claimStartupBootstrap(claim)).toBe(false);
+  });
+
+  it("falls back to the process check when the boot ID cannot be read", async () => {
+    const { manager } = await managerWithClaim({ pid: 2790, sessionId: "2790:earlier", bootId: "boot-a" }, undefined);
+    expect(await manager.claimStartupBootstrap(claim)).toBe(false);
+  });
+});
 it("restores migrated legacy files and OS state if cleanup fails after portal success", async () => {
   const home = await temporaryHome(), directory = join(home, ".config/autostart"), body = createDesktopEntry(["/bin/sh", "/vault/one", LOGIN_MARKER]);
   await mkdir(directory, { recursive: true });

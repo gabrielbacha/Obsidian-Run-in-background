@@ -27,6 +27,7 @@ export interface LinuxAutostartOptions {
   requestPortal?: (enabled: boolean, command: string[]) => Promise<boolean>;
   vaultExists?: (vaultPath: string) => Promise<boolean>;
   processAlive?: (pid: number) => boolean;
+  readBootId?: () => Promise<string | undefined>;
   removeLegacyEntry?: (path: string) => Promise<void>;
 }
 
@@ -132,6 +133,11 @@ async function pathExists(path: string): Promise<boolean> {
   }
 }
 
+/** Linux creates a new boot ID at every start. A sandbox that hides it returns undefined. */
+async function currentBootId(): Promise<string | undefined> {
+  try { return (await readFile("/proc/sys/kernel/random/boot_id", "utf8")).trim() || undefined; } catch { return undefined; }
+}
+
 async function defaultPortalRequest(enabled: boolean, command: string[]): Promise<boolean> {
   const bus = sessionBus({ timeout: 65_000 });
   let responseTimeout: NodeJS.Timeout | undefined;
@@ -186,6 +192,7 @@ export class LinuxAutostartManager {
   private readonly record: VaultStartupRecord;
   private readonly requestPortal: (enabled: boolean, command: string[]) => Promise<boolean>;
   private readonly processAlive: (pid: number) => boolean;
+  private readonly readBootId: () => Promise<string | undefined>;
   private readonly removeLegacyEntry: (path: string) => Promise<void>;
   private readonly vaultExists: (vaultPath: string) => Promise<boolean>;
 
@@ -205,6 +212,7 @@ export class LinuxAutostartManager {
     this.requestPortal = options.requestPortal ?? defaultPortalRequest;
     this.vaultExists = options.vaultExists ?? pathExists;
     this.processAlive = options.processAlive ?? processIsAlive;
+    this.readBootId = options.readBootId ?? currentBootId;
     this.removeLegacyEntry = options.removeLegacyEntry ?? (path => rm(path, { force: true }));
   }
 
@@ -246,17 +254,21 @@ export class LinuxAutostartManager {
     return withRegistryLock(this.markerDirectory, async () => {
       const sessionPath = join(this.markerDirectory, "startup-session-owner.json");
       const previous = await this.readOptional(sessionPath);
+      const bootId = await this.readBootId();
       if (previous) {
         try {
-          const owner = JSON.parse(previous) as { pid?: number; sessionId?: string };
-          if (typeof owner.pid === "number" && Number.isSafeInteger(owner.pid) && owner.pid > 0 && this.processAlive(owner.pid) && !(owner.pid === facts.pid && owner.sessionId !== facts.sessionId)) return false;
+          const owner = JSON.parse(previous) as { pid?: number; sessionId?: string; bootId?: string };
+          // Linux reuses process IDs after a reboot, so a live process with the ID in a claim from an
+          // earlier boot is not Obsidian. Claims from before 1.3.17 have no boot ID and count as earlier.
+          const sameBoot = bootId === undefined || owner.bootId === bootId;
+          if (sameBoot && typeof owner.pid === "number" && Number.isSafeInteger(owner.pid) && owner.pid > 0 && this.processAlive(owner.pid) && !(owner.pid === facts.pid && owner.sessionId !== facts.sessionId)) return false;
         } catch { /* An invalid claim is replaced under the shared lock. */ }
       }
       for (const file of await readdir(this.markerDirectory)) {
         const match = /^startup-session-(\d+)$/u.exec(file);
         if (match && !this.processAlive(Number(match[1]))) await rm(join(this.markerDirectory, file), { force: true });
       }
-      await this.writeAtomic(sessionPath, JSON.stringify({ pid: facts.pid, sessionId: facts.sessionId }));
+      await this.writeAtomic(sessionPath, JSON.stringify({ pid: facts.pid, sessionId: facts.sessionId, bootId }));
       return true;
     });
   }
